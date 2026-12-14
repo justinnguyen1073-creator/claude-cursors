@@ -212,51 +212,81 @@ SYMBOLS = {
 }
 
 
+
 def render(size, u, name, blur):
     """Cairo surface of symbol `name` at loop time u. `blur(surface, r)` makes the shadow."""
+    is_text = name in ("text", "vertical-text")
+
     k = SCALE.get(name, ARROW_SCALE)
     strokes = [[(x * k, y * k) for x, y in st] for st in SYMBOLS[name]()]
-    unit = size / 100  # px per box unit
+    unit = size / 100
     width = max(1.4, size * WEIGHT) * WIDTH_MUL.get(name, 1.0) / unit
     halo = max(1.0, size / 30) / unit
     boil = duet.BOIL[int(math.floor(u * BOIL_STEPS)) % 4]
-    paths = [duet.brush(st, width, 1.3 + i * 2.1, boil, duet.TAU * u) for i, st in enumerate(strokes)]
+
+    paths = [
+        duet.brush(st, width, 1.3 + i * 2.1, boil, duet.TAU * u)
+        for i, st in enumerate(strokes)
+    ]
 
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size)
     shadow = cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size)
     ctx, sctx = cairo.Context(surf), cairo.Context(shadow)
+
     for c, dy in ((ctx, 0), (sctx, 0.02 * size)):
         c.set_antialias(cairo.ANTIALIAS_BEST)
         c.translate(size / 2, size / 2 + dy)
         c.scale(unit, unit)
+
+        if is_text:
+            c.scale(1.15, 1.0)
+
         c.set_line_join(cairo.LINE_JOIN_ROUND)
         c.set_line_cap(cairo.LINE_CAP_ROUND)
         c.set_line_width(2 * halo)
 
+   
     sctx.set_source_rgba(0, 0, 0, 1)
     for p in paths:
         duet.trace(sctx, p)
         sctx.fill_preserve()
         sctx.stroke()
+
     ctx.save()
     ctx.identity_matrix()
     ctx.set_source_surface(blur(shadow, max(1, size // 28)), 0, 0)
     ctx.paint_with_alpha(0.35)
     ctx.restore()
 
-    ctx.set_source_rgb(*CREAM)
-    for x, y, r in FILLS.get(name, []):
-        ctx.new_path()
-        ctx.arc(x * k, y * k, r * k, 0, 2 * math.pi)
-        ctx.fill()
+    
+    if not is_text:
+        ctx.set_source_rgb(*CREAM)
+
+        for x, y, r in FILLS.get(name, []):
+            ctx.new_path()
+            ctx.arc(x * k, y * k, r * k, 0, 2 * math.pi)
+            ctx.fill()
+
+
     for p in paths:
         duet.trace(ctx, p)
-        ctx.fill_preserve()
-        ctx.stroke()
-    ctx.set_source_rgb(*duet.INK)
-    for p in paths:
-        duet.trace(ctx, p)
-        ctx.fill()
+
+        if is_text:
+            # Orange fill
+            ctx.set_source_rgb(0xD9 / 255, 0x77 / 255, 0x57 / 255)
+            ctx.fill_preserve()
+
+            # Black outline
+            ctx.set_source_rgb(0, 0, 0)
+            ctx.set_line_width(0.9)
+            ctx.set_line_join(cairo.LINE_JOIN_ROUND)
+            ctx.set_line_cap(cairo.LINE_CAP_ROUND)
+            ctx.stroke()
+        else:
+            ctx.set_source_rgb(*duet.INK)
+            ctx.fill_preserve()
+            ctx.stroke()
+
     surf.flush()
     return surf
 
